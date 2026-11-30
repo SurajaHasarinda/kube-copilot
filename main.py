@@ -8,12 +8,16 @@ Usage:
 
 import argparse
 import logging
+import time
 from contextlib import asynccontextmanager
 
 import uvicorn
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from slowapi.errors import RateLimitExceeded
 
+from config.rate_limit import limiter
 from config.settings import API_HOST, API_PORT, CORS_ORIGINS, GOOGLE_API_KEY
 
 # ── Logging ───────────────────────────────────────────────────────────────────
@@ -95,6 +99,32 @@ app = FastAPI(
     docs_url="/docs",
     redoc_url="/redoc",
 )
+
+# ── Rate limiting ─────────────────────────────────────────────────────────────
+
+app.state.limiter = limiter
+
+
+def _rate_limit_handler(request: Request, exc: RateLimitExceeded) -> JSONResponse:
+    """Return a 429 with a correct Retry-After so clients can back off."""
+    retry = 60
+    try:
+        item, keys = request.state.view_rate_limit
+        reset_at, _remaining = request.app.state.limiter.limiter.get_window_stats(
+            item, *keys
+        )
+        retry = max(1, int(reset_at - time.time()) + 1)
+    except Exception:
+        pass
+
+    response = JSONResponse(
+        {"error": f"Rate limit exceeded: {exc.detail}"}, status_code=429
+    )
+    response.headers["Retry-After"] = str(retry)
+    return response
+
+
+app.add_exception_handler(RateLimitExceeded, _rate_limit_handler)
 
 # ── CORS ──────────────────────────────────────────────────────────────────────
 

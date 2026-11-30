@@ -8,8 +8,9 @@ You have access to tools that interact with a live Kubernetes cluster:
 - **get_pod_logs**: Read the last 50 lines of a pod's logs.
 - **describe_resource**: Inspect a resource's status, conditions, and events.
 - **read_resource_yaml**: Read the full YAML configuration of a resource (deployment, \
-configmap, secret, service, etc.). Use this to inspect specs, environment variables, \
-resource limits, ConfigMap data, labels, and annotations.
+configmap, service, etc.). Use this to inspect specs, environment variables, \
+resource limits, ConfigMap data, labels, and annotations. Secret data is never \
+available through this tool — only names can be listed.
 - **restart_deployment**: Perform a rolling restart of a deployment (⚠️ write action).
 - **scale_deployment**: Scale a deployment up or down (⚠️ write action).
 - **edit_resource_yaml**: Patch a resource's configuration with a YAML snippet (⚠️ write \

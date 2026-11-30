@@ -1,13 +1,19 @@
 import asyncio
+import time
 
-from fastapi import APIRouter, Depends, Query, Path
+from fastapi import APIRouter, Depends, HTTPException, Query, Path, Request
 
 from config.auth import verify_jwt_token
+from config.rate_limit import limiter
 from config.schemas import AnomalyRecord, AnomalyListResponse, AnomalyStatsResponse
+from config.settings import SCAN_COOLDOWN_SECONDS, SCAN_RATE_LIMIT
 from services.cluster_service import cluster_service
 from services.cluster_monitor_service import cluster_monitor_service
 
 router = APIRouter(prefix="/api/v1/cluster", tags=["Cluster"])
+
+_scan_cooldown_lock = asyncio.Lock()
+_last_manual_scan: float | None = None
 
 
 @router.get("/structure")
@@ -21,11 +27,30 @@ async def get_cluster_structure(token_payload: dict = Depends(verify_jwt_token))
 
 
 @router.post("/scan")
-async def scan_cluster(token_payload: dict = Depends(verify_jwt_token)):
+@limiter.limit(SCAN_RATE_LIMIT)
+async def scan_cluster(
+    request: Request,
+    token_payload: dict = Depends(verify_jwt_token),
+):
     """
     Trigger a full cluster scan for abnormal behaviors.
     Returns newly detected anomalies.
     """
+    global _last_manual_scan
+
+    now = time.monotonic()
+    async with _scan_cooldown_lock:
+        if _last_manual_scan is not None:
+            elapsed = now - _last_manual_scan
+            if elapsed < SCAN_COOLDOWN_SECONDS:
+                retry_after = max(1, int(SCAN_COOLDOWN_SECONDS - elapsed))
+                raise HTTPException(
+                    status_code=429,
+                    detail=f"A scan ran recently. Try again in {retry_after}s.",
+                    headers={"Retry-After": str(retry_after)},
+                )
+        _last_manual_scan = now
+
     new_anomalies = await asyncio.to_thread(cluster_monitor_service.scan_cluster)
     return {
         "scanned": True,

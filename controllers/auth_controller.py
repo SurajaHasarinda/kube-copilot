@@ -1,28 +1,43 @@
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, HTTPException, Request, status
 
 from config.auth import create_access_token
+from config.rate_limit import limiter
 from config.schemas import TokenRequest, TokenResponse
-from config.settings import JWT_ACCESS_TOKEN_EXPIRE_MINUTES
+from config.settings import JWT_ACCESS_TOKEN_EXPIRE_MINUTES, LOGIN_RATE_LIMIT
+from services import login_guard
 from services.auth_service import auth_service
 
 router = APIRouter(prefix="/api/v1/auth", tags=["Auth"])
 
 
 @router.post("/token", response_model=TokenResponse)
-async def get_token(request: TokenRequest):
+@limiter.limit(LOGIN_RATE_LIMIT)
+async def get_token(request: Request, body: TokenRequest):
     """
     Authenticate with username and password and receive a JWT bearer token.
     Use this token in the `Authorization: Bearer <token>` header for all
     subsequent requests.
     """
-    if not auth_service.authenticate_user(request.username, request.password):
+    username = body.username
+
+    remaining = login_guard.is_locked(username)
+    if remaining:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many failed login attempts. Try again later.",
+            headers={"Retry-After": str(remaining)},
+        )
+
+    if not auth_service.authenticate_user(username, body.password):
+        login_guard.record_failure(username)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid username or password.",
         )
-    
+
+    login_guard.reset(username)
     token = create_access_token(
-        data={"sub": request.username, "type": "access"}
+        data={"sub": username, "type": "access"}
     )
     return TokenResponse(
         access_token=token,

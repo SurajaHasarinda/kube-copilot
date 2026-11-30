@@ -87,13 +87,18 @@ def read_resource_yaml(namespace: str, resource_type: str, name: str) -> str:
     Args:
         namespace: The Kubernetes namespace (ignored for cluster-scoped
             resources like 'namespace').
-        resource_type: One of: pod, deployment, service, configmap, secret,
+        resource_type: One of: pod, deployment, service, configmap,
             replicaset, daemonset, statefulset, namespace.
         name: Exact name of the resource.
 
     Returns:
         The resource configuration as a YAML string.
     """
+    if resource_type.lower().strip() in {"secret", "secrets"}:
+        return (
+            "Reading Secret data is disabled. Secret names can be listed, "
+            "but values and data are never exposed to the agent."
+        )
     return _read_resource_yaml(namespace, resource_type, name)
 
 
