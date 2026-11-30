@@ -10,6 +10,7 @@ from k8s_tools.observer import (
     list_resources as _list_resources,
     get_pod_logs as _get_pod_logs,
     describe_resource as _describe_resource,
+    find_resource as _find_resource,
 )
 from k8s_tools.executor import (
     restart_deployment as _restart_deployment,
@@ -73,6 +74,22 @@ def describe_resource(namespace: str, resource_type: str, name: str) -> str:
         A detailed description including conditions and recent events.
     """
     return _describe_resource(namespace, resource_type, name)
+
+
+@tool
+def find_resource(name: str, resource_type: str = "pod") -> str:
+    """
+    Search for a Kubernetes resource by name (or substring) across all namespaces.
+
+    Args:
+        name: Full or partial name of the resource to find.
+        resource_type: One of: pod, deployment, service, configmap,
+            replicaset, daemonset, statefulset.
+
+    Returns:
+        Matching resources with their namespace and name.
+    """
+    return _find_resource(name, resource_type)
 
 
 @tool
@@ -198,6 +215,6 @@ def scale_deployment(
 
 # All tools that the LLM can call
 ALL_TOOLS = [
-    list_resources, get_pod_logs, describe_resource, read_resource_yaml,
+    list_resources, get_pod_logs, describe_resource, find_resource, read_resource_yaml,
     get_cluster_anomaly, restart_deployment, scale_deployment, edit_resource_yaml,
 ]
