@@ -17,7 +17,7 @@ class SettingsResponse(BaseModel):
     gemini_model: str
 
 @router.get("", response_model=SettingsResponse)
-async def get_settings(current_user=Depends(get_current_user)):
+def get_settings(current_user=Depends(get_current_user)):
     """Get the current settings (API key is obfuscated)."""
     api_key = get_setting("GOOGLE_API_KEY", GOOGLE_API_KEY)
     model = get_setting("GEMINI_MODEL", GEMINI_MODEL)
@@ -30,7 +30,7 @@ async def get_settings(current_user=Depends(get_current_user)):
     )
 
 @router.post("")
-async def update_settings(settings: SettingsUpdate, current_user=Depends(get_current_user)):
+def update_settings(settings: SettingsUpdate, current_user=Depends(get_current_user)):
     """Update settings."""
     if settings.google_api_key is not None:
         set_setting("GOOGLE_API_KEY", settings.google_api_key)

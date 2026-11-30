@@ -46,10 +46,32 @@ async def stream_message(
     Uses POST so the JWT stays in the Authorization header (not leaked
     in the URL) and request bodies survive Cloudflare proxying.
     """
+    return _sse(agent_service.stream_message(body.message, body.session_id, body.namespace))
+
+
+@router.post("/approve/stream")
+@limiter.limit(APPROVAL_RATE_LIMIT)
+async def stream_approval(
+    request: Request,
+    body: ApprovalRequest,
+    token_payload: dict = Depends(verify_jwt_token),
+):
+    """Approve or deny a pending write action, streaming the resumed run over SSE."""
+    return _sse(agent_service.stream_approval(body.session_id, body.approved))
+
+
+@router.post("/{session_id}/cancel", status_code=204)
+async def cancel_run(
+    session_id: str,
+    token_payload: dict = Depends(verify_jwt_token),
+):
+    """Stop the agent run currently streaming for this session, if any."""
+    agent_service.cancel(session_id)
+
+
+def _sse(generator) -> StreamingResponse:
     return StreamingResponse(
-        agent_service.stream_message(
-            body.message, body.session_id, body.namespace
-        ),
+        generator,
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache",

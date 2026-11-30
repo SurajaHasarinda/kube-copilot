@@ -52,6 +52,49 @@ logger = logging.getLogger(__name__)
 # Build a lookup: tool_name → callable
 tool_map = {t.name: t for t in ALL_TOOLS}
 
+_THOUGHT_TYPES = ("thinking", "reasoning")
+
+
+def extract_text(content) -> str:
+    """Safely extract a plain-text string from LLM message content, skipping thought blocks."""
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts = []
+        for item in content:
+            if isinstance(item, dict):
+                if item.get("type", "text") == "text":
+                    parts.append(str(item.get("text", "")))
+            else:
+                parts.append(str(item))
+        return " ".join(parts)
+    return str(content) if content else ""
+
+
+def extract_thoughts(content) -> str:
+    if not isinstance(content, list):
+        return ""
+    return "\n\n".join(
+        str(item[item["type"]]).strip()
+        for item in content
+        if isinstance(item, dict) and item.get("type") in _THOUGHT_TYPES and item.get(item["type"])
+    )
+
+
+def _close_dangling_tool_calls(messages: list) -> list:
+    answered = {m.tool_call_id for m in messages if isinstance(m, ToolMessage)}
+    out = []
+    for msg in messages:
+        out.append(msg)
+        for tc in getattr(msg, "tool_calls", None) or []:
+            if tc["id"] not in answered:
+                out.append(ToolMessage(
+                    content="Cancelled by user before this tool ran.",
+                    tool_call_id=tc["id"],
+                    name=tc["name"],
+                ))
+    return out
+
 
 # ── Graph Nodes ──────────────────────────────────────────────────────────────
 
@@ -68,7 +111,7 @@ def agent_node(state: AgentState) -> dict:
     sys_msg = SystemMessage(
         content=SYSTEM_PROMPT.format(namespace=state["current_namespace"])
     )
-    messages = [sys_msg] + state["messages"]
+    messages = [sys_msg] + _close_dangling_tool_calls(state["messages"])
 
     api_key = get_setting("GOOGLE_API_KEY", GOOGLE_API_KEY)
     model_name = get_setting("GEMINI_MODEL", GEMINI_MODEL)
@@ -89,6 +132,7 @@ def agent_node(state: AgentState) -> dict:
         temperature=0.1,
         convert_system_message_to_human=True,
         timeout=120,
+        include_thoughts=True,
     )
     llm_with_tools = llm.bind_tools(ALL_TOOLS)
 
@@ -168,7 +212,7 @@ def execute_tools_node(state: AgentState) -> dict:
                 )
 
         tool_messages.append(
-            ToolMessage(content=str(result), tool_call_id=tc["id"])
+            ToolMessage(content=str(result), tool_call_id=tc["id"], name=tool_name)
         )
 
     return {"messages": tool_messages}
@@ -230,6 +274,7 @@ def cancel_action_node(state: AgentState) -> dict:
                     content=f"Action '{tc['name']}' was DENIED by the operator. "
                     "Do not retry. Suggest alternatives or provide diagnosis only.",
                     tool_call_id=tc["id"],
+                    name=tc["name"],
                 )
             )
         else:
@@ -242,13 +287,14 @@ def cancel_action_node(state: AgentState) -> dict:
                     logger.exception("Tool '%s' failed during cancel", tc["name"])
                     result = f"Error executing tool '{tc['name']}': {exc}"
                 tool_messages.append(
-                    ToolMessage(content=str(result), tool_call_id=tc["id"])
+                    ToolMessage(content=str(result), tool_call_id=tc["id"], name=tc["name"])
                 )
             else:
                 tool_messages.append(
                     ToolMessage(
                         content=f"Error: unknown tool '{tc['name']}'.",
                         tool_call_id=tc["id"],
+                        name=tc["name"],
                     )
                 )
 
@@ -272,28 +318,13 @@ def save_memory_node(state: AgentState) -> dict:
         user_query = ""
         for msg in messages:
             if getattr(msg, "type", None) == "human":
-                user_query = msg.content
-                if isinstance(user_query, list):
-                    user_query = " ".join(
-                        str(x.get("text", x)) if isinstance(x, dict) else str(x)
-                        for x in user_query
-                    )
-                elif not isinstance(user_query, str):
-                    user_query = str(user_query)
+                user_query = extract_text(msg.content)
                 break
 
         final_answer = ""
         for msg in reversed(messages):
             if getattr(msg, "type", None) == "ai":
-                content = msg.content
-                if isinstance(content, list):
-                    content = " ".join(
-                        str(x.get("text", x)) if isinstance(x, dict) else str(x)
-                        for x in content
-                    )
-                elif not isinstance(content, str):
-                    content = str(content)
-                text = content.strip()
+                text = extract_text(msg.content).strip()
                 if text:
                     final_answer = text
                     break

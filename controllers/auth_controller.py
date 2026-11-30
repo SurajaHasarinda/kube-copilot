@@ -61,7 +61,7 @@ from services.webhook_service import is_valid_webhook_url, send_test_webhook
 _ALLOWED_WEBHOOK_SEVERITIES = {"critical", "error", "warning"}
  
 @router.get("/me", response_model=UserInfoResponse)
-async def read_users_me(current_user: dict = Depends(get_current_user)):
+def read_users_me(current_user: dict = Depends(get_current_user)):
     """
     Get the current authenticated user's information.
     """

@@ -141,6 +141,9 @@ class SessionListResponse(BaseModel):
 class MessageResponse(BaseModel):
     role: str
     content: str
+    steps: list[dict] = []
+    approval_info: ApprovalInfo | None = None
+    approval_status: str | None = None
 
 
 class SessionHistoryResponse(BaseModel):

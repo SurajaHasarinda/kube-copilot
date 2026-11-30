@@ -1,13 +1,20 @@
-import React from 'react';
-import { NavLink } from 'react-router-dom';
-import { Terminal, MessageSquare, Settings, Network, ShieldAlert, LogOut } from 'lucide-react';
+import React, { useState } from 'react';
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { Terminal, MessageSquare, Settings, Network, ShieldAlert, LogOut, SquarePen } from 'lucide-react';
 import { api } from '../api';
+import HomePage, { CHAT_SESSION_KEY } from '../pages/HomePage';
 
-interface LayoutProps {
-    children: React.ReactNode;
-}
+const Layout: React.FC = () => {
+    const [chatKey, setChatKey] = useState(0);
+    const isChat = useLocation().pathname === '/';
+    const navigate = useNavigate();
 
-const Layout: React.FC<LayoutProps> = ({ children }) => {
+    const newChat = () => {
+        localStorage.removeItem(CHAT_SESSION_KEY);
+        setChatKey(k => k + 1);
+        navigate('/');
+    };
+
     return (
         <div className="min-h-screen bg-slate-900 text-slate-200 flex flex-col md:flex-row">
             {/* Sidebar / Navigation */}
@@ -30,6 +37,13 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
                 </div>
 
                 <nav className="flex overflow-x-auto md:flex-col gap-2 md:gap-0 md:space-y-1 px-2 md:px-0 pb-1 md:pb-0 w-full mt-2 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
+                    <button
+                        onClick={newChat}
+                        className="flex shrink-0 items-center gap-2 md:gap-3 px-3 py-2 md:mb-3 rounded-md border border-brand/30 bg-brand/10 text-brand hover:bg-brand hover:text-white transition-colors cursor-pointer"
+                    >
+                        <SquarePen size={18} />
+                        <span className="text-sm md:text-base font-medium">New chat</span>
+                    </button>
                     <NavLink
                         to="/"
                         className={({ isActive }) =>
@@ -105,7 +119,10 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
 
             {/* Main Content Area */}
             <main className="flex-1 flex flex-col min-w-0 relative">
-                {children}
+                <div className={isChat ? 'contents' : 'hidden'}>
+                    <HomePage key={chatKey} />
+                </div>
+                <Outlet />
             </main>
         </div>
     );

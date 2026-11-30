@@ -2,7 +2,6 @@ import React, { useState, useEffect } from 'react';
 import { HashRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { api } from './api';
 import Layout from './components/Layout';
-import HomePage from './pages/HomePage';
 import LoginPage from './pages/LoginPage';
 import ConversationsPage from './pages/ConversationsPage';
 import SettingsPage from './pages/SettingsPage';
@@ -38,45 +37,13 @@ function App() {
                     !isAuthenticated ? <LoginPage onLogin={() => setIsAuthenticated(true)} /> : <Navigate to="/" replace />
                 } />
 
-                <Route path="/" element={
-                    <ProtectedRoute>
-                        <Layout>
-                            <HomePage />
-                        </Layout>
-                    </ProtectedRoute>
-                } />
-
-                <Route path="/conversations" element={
-                    <ProtectedRoute>
-                        <Layout>
-                            <ConversationsPage />
-                        </Layout>
-                    </ProtectedRoute>
-                } />
-
-                <Route path="/settings" element={
-                    <ProtectedRoute>
-                        <Layout>
-                            <SettingsPage />
-                        </Layout>
-                    </ProtectedRoute>
-                } />
-
-                <Route path="/cluster" element={
-                    <ProtectedRoute>
-                        <Layout>
-                            <ClusterVisualizationPage />
-                        </Layout>
-                    </ProtectedRoute>
-                } />
-
-                <Route path="/anomalies" element={
-                    <ProtectedRoute>
-                        <Layout>
-                            <ClusterAnomaliesPage />
-                        </Layout>
-                    </ProtectedRoute>
-                } />
+                <Route element={<ProtectedRoute><Layout /></ProtectedRoute>}>
+                    <Route path="/" element={null} />
+                    <Route path="/conversations" element={<ConversationsPage />} />
+                    <Route path="/settings" element={<SettingsPage />} />
+                    <Route path="/cluster" element={<ClusterVisualizationPage />} />
+                    <Route path="/anomalies" element={<ClusterAnomaliesPage />} />
+                </Route>
 
                 <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>

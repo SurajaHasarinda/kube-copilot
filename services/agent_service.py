@@ -7,6 +7,8 @@ from dataclasses import dataclass
 from langchain_core.messages import HumanMessage
 from langgraph.types import Command
 
+from agent.graph import extract_text, extract_thoughts
+from agent.tools import WRITE_TOOL_NAMES
 from services.session_service import session_service, Session
 from config.settings import DEFAULT_NAMESPACE
 
@@ -28,26 +30,12 @@ class AgentResult:
     approval_info: dict | None = None
 
 
-def _extract_text(content) -> str:
-    """Safely extract a plain-text string from LLM message content."""
-    if isinstance(content, str):
-        return content
-    if isinstance(content, list):
-        parts = []
-        for item in content:
-            if isinstance(item, dict):
-                parts.append(str(item.get("text", "")))
-            else:
-                parts.append(str(item))
-        return " ".join(parts)
-    return str(content) if content else ""
-
-
 class AgentService:
     """Manages agent graph invocations and the approval lifecycle."""
 
     def __init__(self):
         self._graph = None
+        self._cancels: dict[str, threading.Event] = {}
 
     @property
     def graph(self):
@@ -100,13 +88,37 @@ class AgentService:
         # Send metadata immediately so the frontend gets the session ID.
         yield self._sse_frame({"type": "metadata", "session_id": session.session_id})
 
-        config = {"configurable": {"thread_id": session.thread_id}}
         initial_state = {
             "messages": [HumanMessage(content=message)],
             "human_approval": None,
             "pending_action": None,
             "current_namespace": session.namespace,
         }
+        async for frame in self._stream(initial_state, session):
+            yield frame
+
+    async def stream_approval(self, session_id: str, approved: bool):
+        session = session_service.get_session(session_id)
+        if session is None or not session.has_pending_approval:
+            yield self._sse_frame({
+                "session_id": session_id,
+                "type": "error",
+                "content": "No pending approval for this session.",
+            })
+            return
+
+        session.has_pending_approval = False
+        async for frame in self._stream(Command(resume=approved), session):
+            yield frame
+
+    def cancel(self, session_id: str) -> bool:
+        event = self._cancels.get(session_id)
+        if event:
+            event.set()
+        return event is not None
+
+    async def _stream(self, inputs, session: Session):
+        config = {"configurable": {"thread_id": session.thread_id}}
 
         # Shared mutable state between the graph thread and the async generator.
         # Using a list + lock + event avoids the asyncio.Queue item-loss bug
@@ -116,6 +128,8 @@ class AgentService:
         new_event = asyncio.Event()
         finished = False
         loop = asyncio.get_running_loop()
+        cancel = threading.Event()
+        self._cancels[session.session_id] = cancel
 
         def _push(frame: str):
             """Thread-safe push: add a frame and wake the async consumer."""
@@ -128,35 +142,20 @@ class AgentService:
             try:
                 logger.info("[%s] Starting graph stream", session.session_id)
 
-                for event in self.graph.stream(initial_state, config, stream_mode="updates"):
+                for event in self.graph.stream(inputs, config, stream_mode="updates"):
+                    if cancel.is_set():
+                        logger.info("[%s] Graph stream cancelled by user", session.session_id)
+                        session_service.save_session(session)
+                        return
+
                     for node, state in event.items():
                         logger.info("[%s] Node: %s", session.session_id, node)
-
-                        # Emit thought steps for the UI.
-                        if node == "agent":
-                            _push(self._sse_frame({
-                                "type": "thought", "step": "thinking",
-                                "content": "Analyzing your request…",
-                            }))
 
                         if isinstance(state, dict) and "messages" in state:
                             msgs = state["messages"] if isinstance(state["messages"], list) else [state["messages"]]
                             for msg in msgs:
-                                if hasattr(msg, "tool_calls") and msg.tool_calls:
-                                    for tc in msg.tool_calls:
-                                        _push(self._sse_frame({
-                                            "type": "thought", "step": "tool_call",
-                                            "tool": tc["name"],
-                                            "args": tc.get("args", {}),
-                                            "content": f"Calling {tc['name']}",
-                                        }))
-                                elif getattr(msg, "type", None) == "tool":
-                                    tool_name = getattr(msg, "name", "unknown")
-                                    preview = _extract_text(msg.content)[:200]
-                                    _push(self._sse_frame({
-                                        "type": "thought", "step": "tool_result",
-                                        "tool": tool_name, "content": preview,
-                                    }))
+                                for step in self._message_steps(msg):
+                                    _push(self._sse_frame({"type": "thought", **step}))
 
                         if node == "save_memory":
                             _push(self._sse_frame({
@@ -193,8 +192,7 @@ class AgentService:
                 loop.call_soon_threadsafe(new_event.set)
 
         # Start the graph in a background thread.
-        thread = threading.Thread(target=_run_graph, daemon=True)
-        thread.start()
+        threading.Thread(target=_run_graph, daemon=True).start()
 
         # Async consumer: drain pending frames and send heartbeats.
         try:
@@ -222,7 +220,30 @@ class AgentService:
                 if finished:
                     break
         finally:
-            thread.join(timeout=5)
+            cancel.set()
+            if self._cancels.get(session.session_id) is cancel:
+                del self._cancels[session.session_id]
+
+    @staticmethod
+    def _message_steps(msg, tool_names: dict | None = None) -> list[dict]:
+        msg_type = getattr(msg, "type", None)
+        if msg_type == "tool":
+            name = getattr(msg, "name", None) or (tool_names or {}).get(msg.tool_call_id, "unknown")
+            return [{"step": "tool_result", "tool": name, "content": extract_text(msg.content)[:200]}]
+        if msg_type != "ai":
+            return []
+
+        tool_calls = getattr(msg, "tool_calls", None) or []
+        thought = extract_thoughts(msg.content)
+        if tool_calls:
+            thought = "\n\n".join(t for t in (thought, extract_text(msg.content).strip()) if t)
+
+        steps = [{"step": "thinking", "content": thought}] if thought else []
+        steps += [
+            {"step": "tool_call", "tool": tc["name"], "args": tc.get("args", {}), "content": f"Calling {tc['name']}"}
+            for tc in tool_calls
+        ]
+        return steps
 
     def get_session_history(self, session_id: str) -> list[dict]:
         """Get the message history for a session from the LangGraph checkpointer."""
@@ -241,18 +262,64 @@ class AgentService:
             return []
 
         messages = state_snap.values.get("messages", [])
-        history = []
+        history: list[dict] = []
+        steps: list[dict] = []
+        tool_names: dict[str, str] = {}
+        approvals: dict[str, dict] = {}
 
         for msg in messages:
             msg_type = getattr(msg, "type", None)
+            tool_calls = getattr(msg, "tool_calls", None) or []
+
             if msg_type == "human":
-                text = _extract_text(msg.content).strip()
+                if steps:
+                    history.append({"role": "agent", "content": "_Stopped._", "steps": steps})
+                    steps = []
+                text = extract_text(msg.content).strip()
                 if text:
                     history.append({"role": "human", "content": text})
-            elif msg_type == "ai":
-                text = _extract_text(msg.content).strip()
+                continue
+
+            for tc in tool_calls:
+                tool_names[tc["id"]] = tc["name"]
+
+            if msg_type == "tool" and msg.tool_call_id in approvals:
+                denied = "was DENIED by the operator" in extract_text(msg.content)
+                approvals.pop(msg.tool_call_id)["approval_status"] = "denied" if denied else "approved"
+
+            steps += self._message_steps(msg, tool_names)
+
+            if msg_type != "ai":
+                continue
+
+            write_calls = [tc for tc in tool_calls if tc["name"] in WRITE_TOOL_NAMES]
+            if write_calls:
+                entry = {
+                    "role": "agent",
+                    "content": "",
+                    "steps": steps,
+                    "approval_info": {
+                        "message": "The agent wants to perform a write action on the cluster.",
+                        "actions": [{"tool": tc["name"], "args": tc["args"]} for tc in write_calls],
+                    },
+                    "approval_status": "cancelled",
+                }
+                history.append(entry)
+                steps = []
+                for tc in write_calls:
+                    approvals[tc["id"]] = entry
+            elif not tool_calls:
+                text = extract_text(msg.content).strip()
                 if text:
-                    history.append({"role": "agent", "content": text})
+                    history.append({"role": "agent", "content": text, "steps": steps})
+                    steps = []
+
+        if state_snap.next and messages:
+            for tc in getattr(messages[-1], "tool_calls", None) or []:
+                if tc["id"] in approvals:
+                    approvals[tc["id"]]["approval_status"] = None
+        elif steps:
+            history.append({"role": "agent", "content": "_Stopped._", "steps": steps})
 
         return history
 
@@ -378,7 +445,7 @@ class AgentService:
         response_content = ""
         for msg in reversed(messages):
             if getattr(msg, "type", None) == "ai":
-                text = _extract_text(msg.content).strip()
+                text = extract_text(msg.content).strip()
                 if text:
                     response_content = text
                     break

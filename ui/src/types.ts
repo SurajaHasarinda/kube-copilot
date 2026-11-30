@@ -49,9 +49,21 @@ export interface SessionListResponse {
     sessions: SessionInfo[];
 }
 
+export interface ThoughtStep {
+    step: 'thinking' | 'tool_call' | 'tool_result' | 'done';
+    content: string;
+    tool?: string;
+    args?: Record<string, any>;
+}
+
+export type ApprovalStatus = 'approved' | 'denied' | 'cancelled' | null;
+
 export interface MessageResponse {
     role: 'human' | 'agent';
     content: string;
+    steps?: ThoughtStep[];
+    approval_info?: ApprovalInfo | null;
+    approval_status?: ApprovalStatus;
 }
 
 export interface SessionHistoryResponse {

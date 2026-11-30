@@ -9,7 +9,7 @@ router = APIRouter(prefix="/api/v1/sessions", tags=["Sessions"])
 
 
 @router.get("", response_model=SessionListResponse)
-async def list_sessions(
+def list_sessions(
     token_payload: dict = Depends(verify_jwt_token),
 ):
     """List all active agent sessions."""
@@ -29,7 +29,7 @@ async def list_sessions(
 
 
 @router.delete("/{session_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_session(
+def delete_session(
     session_id: str,
     token_payload: dict = Depends(verify_jwt_token),
 ):
@@ -42,7 +42,7 @@ async def delete_session(
 
 
 @router.get("/{session_id}/history", response_model=SessionHistoryResponse)
-async def get_session_history(
+def get_session_history(
     session_id: str,
     token_payload: dict = Depends(verify_jwt_token),
 ):
@@ -57,7 +57,7 @@ async def get_session_history(
     messages = agent_service.get_session_history(session_id)
     return SessionHistoryResponse(
         messages=[
-            MessageResponse(role=msg["role"], content=msg["content"])
+            MessageResponse(**msg)
             for msg in messages
         ]
     )
