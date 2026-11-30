@@ -39,12 +39,41 @@ class ChangeEmailRequest(BaseModel):
 class ChangeNotificationsRequest(BaseModel):
     enabled: bool
 
+
+class WebhookSettingsRequest(BaseModel):
+    webhook_url: str | None = Field(
+        default=None,
+        description="Webhook URL. Omit to keep the stored URL, "
+        "send an empty string to clear it, or send a value to replace it.",
+    )
+    enabled: bool | None = Field(
+        default=None,
+        description="Enable or disable webhook alert delivery. Omit to keep current.",
+    )
+    severities: list[str] | None = Field(
+        default=None,
+        description="Alert severities that trigger webhook messages "
+        "(critical, error, warning). Omit to keep current.",
+    )
+
+
+class WebhookTestRequest(BaseModel):
+    webhook_url: str | None = Field(
+        default=None,
+        description="Optional webhook URL to test before saving. "
+        "Falls back to the stored URL when omitted.",
+    )
+
+
 class UserInfoResponse(BaseModel):
     id: str
     username: str
     email: str | None = None
     notifications_enabled: bool = True
     created_at: str
+    webhook_configured: bool = False
+    webhook_notifications_enabled: bool = True
+    webhook_alert_severities: list[str] = ["critical"]
 
 
 # ── Chat ─────────────────────────────────────────────────────────────────────

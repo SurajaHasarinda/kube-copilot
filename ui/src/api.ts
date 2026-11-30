@@ -109,6 +109,42 @@ export const api = {
         }
     },
 
+    updateWebhookSettings: async (payload: {
+        webhook_url?: string | null;
+        enabled?: boolean;
+        severities?: string[];
+    }): Promise<{ success: boolean; message?: string }> => {
+        try {
+            const response = await apiClient.post<{ success: boolean; message?: string }>(
+                '/auth/webhook-settings',
+                payload
+            );
+            return response.data;
+        } catch (error: any) {
+            console.error('Webhook settings update error:', error);
+            return {
+                success: false,
+                message: error?.response?.data?.detail || 'Failed to save webhook settings.',
+            };
+        }
+    },
+
+    testWebhook: async (webhookUrl?: string): Promise<{ success: boolean; message?: string }> => {
+        try {
+            const response = await apiClient.post<{ success: boolean; message?: string }>(
+                '/auth/webhook-test',
+                webhookUrl ? { webhook_url: webhookUrl } : {}
+            );
+            return response.data;
+        } catch (error: any) {
+            console.error('Webhook test error:', error);
+            return {
+                success: false,
+                message: error?.response?.data?.detail || 'Failed to send webhook test message.',
+            };
+        }
+    },
+
     logout: () => {
         localStorage.removeItem('token');
         window.location.reload();

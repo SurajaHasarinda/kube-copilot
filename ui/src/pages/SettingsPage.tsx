@@ -1,11 +1,26 @@
 import React, { useState, useEffect } from 'react';
-import { Settings, Lock, User, Mail, Bell, Shield, Cpu } from 'lucide-react';
+import { Settings, Lock, User, Mail, Bell, Shield, Cpu, MessageSquare } from 'lucide-react';
 import { api } from '../api';
 import { UserInfo } from '../types';
 import FormField from '../components/FormField';
 import StatusMessage from '../components/StatusMessage';
 
 type FormMessage = { type: 'success' | 'error'; text: string } | null;
+
+const SEVERITY_OPTIONS = [
+    { value: 'critical', label: 'Critical' },
+    { value: 'error', label: 'Error' },
+    { value: 'warning', label: 'Warning' },
+];
+
+const isHttpUrl = (url: string) => {
+    try {
+        const parsed = new URL(url);
+        return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+    } catch {
+        return false;
+    }
+};
 
 const SettingsPage: React.FC = () => {
     const [userInfo, setUserInfo] = useState<UserInfo | null>(null);
@@ -37,6 +52,14 @@ const SettingsPage: React.FC = () => {
     const [aiSettingsLoading, setAiSettingsLoading] = useState(false);
     const [aiSettingsMessage, setAiSettingsMessage] = useState<FormMessage>(null);
 
+    const [webhookUrl, setWebhookUrl] = useState('');
+    const [webhookEnabled, setWebhookEnabled] = useState(true);
+    const [webhookSeverities, setWebhookSeverities] = useState<string[]>(['critical']);
+    const [webhookConfigured, setWebhookConfigured] = useState(false);
+    const [webhookLoading, setWebhookLoading] = useState(false);
+    const [webhookTestLoading, setWebhookTestLoading] = useState(false);
+    const [webhookMessage, setWebhookMessage] = useState<FormMessage>(null);
+
     const loadUserInfo = async () => {
         setLoadingUserInfo(true);
         const [info, aiSettings] = await Promise.all([
@@ -51,6 +74,13 @@ const SettingsPage: React.FC = () => {
             if (info.notifications_enabled !== undefined) {
                 setNotificationsEnabled(info.notifications_enabled);
             }
+            setWebhookConfigured(!!info.webhook_configured);
+            setWebhookEnabled(info.webhook_notifications_enabled ?? true);
+            setWebhookSeverities(
+                info.webhook_alert_severities && info.webhook_alert_severities.length > 0
+                    ? info.webhook_alert_severities
+                    : ['critical']
+            );
         }
 
         if (aiSettings) {
@@ -174,6 +204,94 @@ const SettingsPage: React.FC = () => {
         }
     };
 
+    const toggleSeverity = (severity: string) => {
+        setWebhookSeverities(prev =>
+            prev.includes(severity)
+                ? prev.filter(s => s !== severity)
+                : [...prev, severity]
+        );
+    };
+
+    const handleWebhookSave = async (e: React.FormEvent) => {
+        e.preventDefault();
+        setWebhookMessage(null);
+
+        if (webhookSeverities.length === 0) {
+            return setWebhookMessage({ type: 'error', text: 'Select at least one alert severity.' });
+        }
+
+        const trimmed = webhookUrl.trim();
+        if (trimmed && !isHttpUrl(trimmed)) {
+            return setWebhookMessage({
+                type: 'error',
+                text: 'Webhook URL must be a valid http(s) URL.',
+            });
+        }
+
+        setWebhookLoading(true);
+        try {
+            const result = await api.updateWebhookSettings({
+                webhook_url: trimmed || undefined,
+                enabled: webhookEnabled,
+                severities: webhookSeverities,
+            });
+            if (result.success) {
+                if (trimmed) setWebhookConfigured(true);
+                setWebhookUrl('');
+                setWebhookMessage({ type: 'success', text: result.message || 'Webhook settings saved.' });
+                await loadUserInfo();
+            } else {
+                setWebhookMessage({ type: 'error', text: result.message || 'Failed to save webhook settings.' });
+            }
+        } finally {
+            setWebhookLoading(false);
+        }
+    };
+
+    const handleWebhookTest = async () => {
+        setWebhookMessage(null);
+        const trimmed = webhookUrl.trim();
+
+        if (!trimmed && !webhookConfigured) {
+            return setWebhookMessage({ type: 'error', text: 'Enter a webhook URL first.' });
+        }
+        if (trimmed && !isHttpUrl(trimmed)) {
+            return setWebhookMessage({
+                type: 'error',
+                text: 'Webhook URL must be a valid http(s) URL.',
+            });
+        }
+
+        setWebhookTestLoading(true);
+        try {
+            const result = await api.testWebhook(trimmed || undefined);
+            setWebhookMessage(
+                result.success
+                    ? { type: 'success', text: result.message || 'Test message sent to webhook.' }
+                    : { type: 'error', text: result.message || 'Failed to send test message.' }
+            );
+        } finally {
+            setWebhookTestLoading(false);
+        }
+    };
+
+    const handleWebhookRemove = async () => {
+        setWebhookMessage(null);
+        setWebhookLoading(true);
+        try {
+            const result = await api.updateWebhookSettings({ webhook_url: '' });
+            if (result.success) {
+                setWebhookConfigured(false);
+                setWebhookUrl('');
+                setWebhookMessage({ type: 'success', text: 'Webhook removed.' });
+            } else {
+                setWebhookMessage({ type: 'error', text: result.message || 'Failed to remove webhook.' });
+            }
+        } finally {
+            setWebhookLoading(false);
+        }
+    };
+
     if (loadingUserInfo) {
         return <div className="p-6 md:p-8 text-center text-slate-400 py-8">Loading user information...</div>;
     }
@@ -251,6 +369,101 @@ const SettingsPage: React.FC = () => {
                             <StatusMessage message={notificationsMessage} />
                         </div>
                     )}
+                </div>
+
+                {/* Webhook Alerts */}
+                <div className="bg-slate-800 rounded-lg border border-slate-700 p-6">
+                    <div className="flex items-center gap-2 mb-4">
+                        <MessageSquare className="text-brand" size={20} />
+                        <h2 className="text-xl font-semibold text-slate-100">Webhook Alerts</h2>
+                    </div>
+                    <p className="text-slate-400 mb-6">
+                        Deliver cluster anomaly alerts to any HTTP(S) webhook.
+                        {webhookConfigured && (
+                            <span className="text-brand/80"> A webhook is currently configured.</span>
+                        )}
+                    </p>
+                    <form onSubmit={handleWebhookSave} className="space-y-4">
+                        <div className="space-y-1">
+                            <FormField
+                                id="webhook-url"
+                                label="Webhook URL"
+                                type="password"
+                                value={webhookUrl}
+                                onChange={e => setWebhookUrl(e.target.value)}
+                                placeholder={webhookConfigured ? '•••••••••••••••• (webhook is set)' : 'https://example.com/webhook'}
+                            />
+                            <p className="text-xs text-slate-500 ml-1">
+                                Any endpoint that accepts a JSON POST request.
+                                Leave blank to keep the current URL.
+                            </p>
+                        </div>
+
+                        <div>
+                            <label className="block text-sm font-medium text-slate-300 mb-2">Alert severities</label>
+                            <div className="flex flex-wrap gap-2">
+                                {SEVERITY_OPTIONS.map(option => {
+                                    const active = webhookSeverities.includes(option.value);
+                                    return (
+                                        <button
+                                            key={option.value}
+                                            type="button"
+                                            onClick={() => toggleSeverity(option.value)}
+                                            className={`px-3 py-1.5 rounded-md text-sm font-medium border transition-colors ${active ? 'bg-brand/20 border-brand text-brand' : 'bg-slate-900 border-slate-600 text-slate-300 hover:border-slate-500'}`}
+                                        >
+                                            {active ? '✓ ' : ''}{option.label}
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                            <p className="text-xs text-slate-500 mt-2">Selected severities will trigger a webhook message.</p>
+                        </div>
+
+                        <div className="flex items-center justify-between p-4 bg-slate-900 rounded-lg border border-slate-700">
+                            <div>
+                                <p className="font-medium text-slate-200">Webhook Notifications</p>
+                                <p className="text-sm text-slate-400">{webhookEnabled ? 'Alerts will be delivered to the webhook.' : 'Webhook alerts are paused.'}</p>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setWebhookEnabled(v => !v)}
+                                disabled={webhookLoading}
+                                className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${webhookEnabled ? 'bg-brand' : 'bg-slate-600'} disabled:opacity-50`}
+                            >
+                                <span className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${webhookEnabled ? 'translate-x-6' : 'translate-x-1'}`} />
+                            </button>
+                        </div>
+
+                        <StatusMessage message={webhookMessage} />
+
+                        <div className="flex flex-wrap items-center gap-3">
+                            <button
+                                type="submit"
+                                disabled={webhookLoading}
+                                className="px-6 py-2 bg-brand hover:bg-brand-dark text-white font-medium rounded-md transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                            >
+                                {webhookLoading ? 'Saving...' : 'Save Webhook Settings'}
+                            </button>
+                            <button
+                                type="button"
+                                onClick={handleWebhookTest}
+                                disabled={webhookTestLoading}
+                                className="px-6 py-2 bg-slate-700 hover:bg-slate-600 text-slate-100 font-medium rounded-md transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                            >
+                                {webhookTestLoading ? 'Sending...' : 'Send Test Message'}
+                            </button>
+                            {webhookConfigured && (
+                                <button
+                                    type="button"
+                                    onClick={handleWebhookRemove}
+                                    disabled={webhookLoading}
+                                    className="px-4 py-2 text-red-400 hover:text-red-300 text-sm font-medium disabled:opacity-50 disabled:cursor-not-allowed"
+                                >
+                                    Remove webhook
+                                </button>
+                            )}
+                        </div>
+                    </form>
                 </div>
 
                 {/* AI Configuration */}

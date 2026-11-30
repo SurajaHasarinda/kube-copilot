@@ -7,6 +7,7 @@ from config.database import get_pool
 from k8s_tools.client import core_v1_client, apps_v1_client, ApiException
 
 from services.email_service import send_critical_anomaly_email
+from services.webhook_service import send_anomaly_webhook
 from services.auth_service import auth_service
 
 
@@ -75,6 +76,14 @@ def _save_anomaly(cur, anomaly: dict) -> int:
                 send_critical_anomaly_email(email, anomaly)
             except Exception as e:
                 print(f"Error sending alert email to {email}: {e}")
+
+    severity = (anomaly.get("severity") or "").lower()
+    webhooks = auth_service.get_webhook_targets(severity)
+    for webhook_url in webhooks:
+        try:
+            send_anomaly_webhook(webhook_url, anomaly)
+        except Exception as e:
+            print(f"Error sending webhook alert: {e}")
 
     return anomaly_id
 
