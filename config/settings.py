@@ -39,6 +39,15 @@ JWT_ACCESS_TOKEN_EXPIRE_MINUTES: int = get_env_int("JWT_ACCESS_TOKEN_EXPIRE_MINU
 ADMIN_USERNAME: str = os.getenv("ADMIN_USERNAME", "admin")
 ADMIN_PASSWORD: str = os.getenv("ADMIN_PASSWORD", "admin123")
 
+# ── Rate limiting & login lockout ────────────────────────────────────────────
+LOGIN_RATE_LIMIT: str = os.getenv("LOGIN_RATE_LIMIT", "5/minute")
+CHAT_RATE_LIMIT: str = os.getenv("CHAT_RATE_LIMIT", "20/minute")
+APPROVAL_RATE_LIMIT: str = os.getenv("APPROVAL_RATE_LIMIT", "30/minute")
+SCAN_RATE_LIMIT: str = os.getenv("SCAN_RATE_LIMIT", "3/minute")
+SCAN_COOLDOWN_SECONDS: int = get_env_int("SCAN_COOLDOWN_SECONDS", 60)
+LOGIN_MAX_FAILURES: int = get_env_int("LOGIN_MAX_FAILURES", 5)
+LOGIN_LOCKOUT_SECONDS: int = get_env_int("LOGIN_LOCKOUT_SECONDS", 900)
+
 CORS_ORIGINS: list[str] = [
     origin.strip()
     for origin in os.getenv("CORS_ORIGINS", "http://localhost:3000,http://localhost:5173").split(",")

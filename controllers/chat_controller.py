@@ -1,16 +1,20 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import StreamingResponse
 
 from config.auth import verify_jwt_token
+from config.rate_limit import limiter
 from config.schemas import ChatRequest, ChatResponse, ApprovalRequest, ApprovalInfo
+from config.settings import APPROVAL_RATE_LIMIT, CHAT_RATE_LIMIT
 from services.agent_service import agent_service
 
 router = APIRouter(prefix="/api/v1/chat", tags=["Chat"])
 
 
 @router.post("", response_model=ChatResponse)
+@limiter.limit(CHAT_RATE_LIMIT)
 async def send_message(
-    request: ChatRequest,
+    request: Request,
+    body: ChatRequest,
     token_payload: dict = Depends(verify_jwt_token),
 ):
     """
@@ -21,16 +25,18 @@ async def send_message(
     Call `/api/v1/chat/approve` to continue.
     """
     result = await agent_service.send_message(
-        message=request.message,
-        session_id=request.session_id,
-        namespace=request.namespace,
+        message=body.message,
+        session_id=body.session_id,
+        namespace=body.namespace,
     )
     return _to_chat_response(result)
 
 
 @router.post("/stream")
+@limiter.limit(CHAT_RATE_LIMIT)
 async def stream_message(
-    request: ChatRequest,
+    request: Request,
+    body: ChatRequest,
     token_payload: dict = Depends(verify_jwt_token),
 ):
     """
@@ -42,7 +48,7 @@ async def stream_message(
     """
     return StreamingResponse(
         agent_service.stream_message(
-            request.message, request.session_id, request.namespace
+            body.message, body.session_id, body.namespace
         ),
         media_type="text/event-stream",
         headers={
@@ -53,8 +59,10 @@ async def stream_message(
     )
 
 @router.post("/approve", response_model=ChatResponse)
+@limiter.limit(APPROVAL_RATE_LIMIT)
 async def approve_action(
-    request: ApprovalRequest,
+    request: Request,
+    body: ApprovalRequest,
     token_payload: dict = Depends(verify_jwt_token),
 ):
     """
@@ -64,8 +72,8 @@ async def approve_action(
     `type: "approval_required"`.
     """
     result = await agent_service.approve_action(
-        session_id=request.session_id,
-        approved=request.approved,
+        session_id=body.session_id,
+        approved=body.approved,
     )
     return _to_chat_response(result)
 

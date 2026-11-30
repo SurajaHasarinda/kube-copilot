@@ -1,5 +1,5 @@
 from datetime import datetime, timedelta, timezone
-from fastapi import HTTPException, Security, status, Request
+from fastapi import HTTPException, Security, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jose import JWTError, jwt
 from config.settings import JWT_SECRET_KEY, JWT_ALGORITHM, JWT_ACCESS_TOKEN_EXPIRE_MINUTES
@@ -19,18 +19,13 @@ def create_access_token(data: dict, expires_delta: timedelta | None = None) -> s
 
 
 def verify_jwt_token(
-    request: Request,
     credentials: HTTPAuthorizationCredentials = Security(bearer_scheme),
 ) -> dict:
     """
-    Dependency that extracts and validates the JWT from the Authorization header or query parameter 'token'.
+    Dependency that extracts and validates the JWT from the Authorization header.
     Returns the decoded payload.
     """
-    token = None
-    if credentials is not None:
-        token = credentials.credentials
-    elif "token" in request.query_params:
-        token = request.query_params["token"]
+    token = credentials.credentials if credentials is not None else None
 
     if token is None:
         raise HTTPException(
