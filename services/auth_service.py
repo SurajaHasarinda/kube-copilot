@@ -30,6 +30,18 @@ class AuthService:
                 cur.execute("SELECT column_name FROM information_schema.columns WHERE table_name='users' AND column_name='notifications_enabled'")
                 if not cur.fetchone():
                     cur.execute("ALTER TABLE users ADD COLUMN notifications_enabled BOOLEAN DEFAULT TRUE")
+
+                cur.execute("SELECT column_name FROM information_schema.columns WHERE table_name='users' AND column_name='webhook_url'")
+                if not cur.fetchone():
+                    cur.execute("ALTER TABLE users ADD COLUMN webhook_url TEXT")
+
+                cur.execute("SELECT column_name FROM information_schema.columns WHERE table_name='users' AND column_name='webhook_notifications_enabled'")
+                if not cur.fetchone():
+                    cur.execute("ALTER TABLE users ADD COLUMN webhook_notifications_enabled BOOLEAN DEFAULT TRUE")
+
+                cur.execute("SELECT column_name FROM information_schema.columns WHERE table_name='users' AND column_name='webhook_alert_severities'")
+                if not cur.fetchone():
+                    cur.execute("ALTER TABLE users ADD COLUMN webhook_alert_severities TEXT DEFAULT 'critical'")
                 
                 cur.execute('SELECT COUNT(*) as c FROM users')
                 count = cur.fetchone()[0]
@@ -74,14 +86,35 @@ class AuthService:
         return False
 
     def get_user_info(self, username: str) -> dict | None:
-        """Get user information by username."""
+        """Get user information by username.
+
+        The webhook URL is a secret: it is never returned. Callers only learn
+        whether one is configured via ``webhook_configured``.
+        """
         with get_pool().connection() as conn:
             with conn.cursor(row_factory=dict_row) as cur:
                 row = cur.execute(
-                    'SELECT id, username, email, notifications_enabled, created_at FROM users WHERE username = %s',
+                    '''SELECT id, username, email, notifications_enabled, created_at,
+                              webhook_url, webhook_notifications_enabled,
+                              webhook_alert_severities
+                       FROM users WHERE username = %s''',
                     (username,)
                 ).fetchone()
-                return dict(row) if row else None
+                if not row:
+                    return None
+
+                info = dict(row)
+                raw_webhook = info.pop("webhook_url", None)
+                info["webhook_configured"] = bool(raw_webhook)
+
+                if info.get("webhook_notifications_enabled") is None:
+                    info["webhook_notifications_enabled"] = True
+
+                raw_severities = info.pop("webhook_alert_severities", None) or "critical"
+                info["webhook_alert_severities"] = [
+                    s.strip() for s in raw_severities.split(",") if s.strip()
+                ]
+                return info
 
     def change_email(self, username: str, new_email: str, password: str) -> bool:
         """Change the user's email address."""
@@ -111,6 +144,82 @@ class AuthService:
                     conn.commit()
                     return True
         return False
+
+    def get_webhook_url(self, username: str) -> str | None:
+        """Return the user's stored webhook URL, or None if unset."""
+        with get_pool().connection() as conn:
+            with conn.cursor() as cur:
+                row = cur.execute(
+                    'SELECT webhook_url FROM users WHERE username = %s',
+                    (username,)
+                ).fetchone()
+                return row[0] if row and row[0] else None
+
+    def update_webhook_settings(
+        self,
+        username: str,
+        webhook_url: str | None = None,
+        enabled: bool | None = None,
+        severities: list[str] | None = None,
+    ) -> bool:
+        """Update a user's webhook alert settings.
+
+        ``webhook_url`` is tri-state:
+        - ``None``  -> keep the stored URL untouched
+        - ``""``    -> clear the stored URL
+        - a value   -> replace the stored URL
+        """
+        updates: list[str] = []
+        params: list = []
+
+        if webhook_url is not None:
+            updates.append("webhook_url = %s")
+            params.append(webhook_url or None)
+        if enabled is not None:
+            updates.append("webhook_notifications_enabled = %s")
+            params.append(enabled)
+        if severities is not None:
+            updates.append("webhook_alert_severities = %s")
+            params.append(",".join(severities))
+
+        if not updates:
+            return True
+
+        params.append(username)
+        with get_pool().connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    f"UPDATE users SET {', '.join(updates)} WHERE username = %s",
+                    tuple(params),
+                )
+                if cur.rowcount > 0:
+                    conn.commit()
+                    return True
+        return False
+
+    def get_webhook_targets(self, severity: str) -> list[str]:
+        """Return webhook URLs for users subscribed to ``severity`` alerts."""
+        severity = (severity or "").lower()
+        targets: list[str] = []
+        with get_pool().connection() as conn:
+            with conn.cursor() as cur:
+                rows = cur.execute(
+                    '''SELECT webhook_url, webhook_alert_severities
+                       FROM users
+                       WHERE webhook_url IS NOT NULL
+                         AND webhook_url != ''
+                         AND (webhook_notifications_enabled = TRUE
+                              OR webhook_notifications_enabled IS NULL)'''
+                ).fetchall()
+                for url, severities in rows:
+                    selected = [
+                        s.strip().lower()
+                        for s in (severities or "critical").split(",")
+                        if s.strip()
+                    ]
+                    if severity in selected:
+                        targets.append(url)
+        return targets
 
     def change_username(self, old_username: str, new_username: str, password: str) -> bool:
         """Change the username after verifying the password."""
