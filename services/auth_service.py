@@ -86,11 +86,7 @@ class AuthService:
         return False
 
     def get_user_info(self, username: str) -> dict | None:
-        """Get user information by username.
-
-        The webhook URL is a secret: it is never returned. Callers only learn
-        whether one is configured via ``webhook_configured``.
-        """
+        """Get user information by username."""
         with get_pool().connection() as conn:
             with conn.cursor(row_factory=dict_row) as cur:
                 row = cur.execute(
@@ -104,7 +100,8 @@ class AuthService:
                     return None
 
                 info = dict(row)
-                raw_webhook = info.pop("webhook_url", None)
+                raw_webhook = info.get("webhook_url") or None
+                info["webhook_url"] = raw_webhook
                 info["webhook_configured"] = bool(raw_webhook)
 
                 if info.get("webhook_notifications_enabled") is None:

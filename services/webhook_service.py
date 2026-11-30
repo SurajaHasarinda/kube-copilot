@@ -13,6 +13,12 @@ def is_valid_webhook_url(url: str) -> bool:
 
 
 def _build_payload(anomaly: dict) -> dict:
+    severity = str(anomaly.get("severity") or "unknown").upper()
+    category = anomaly.get("category") or "Anomaly"
+    namespace = anomaly.get("namespace") or "default"
+    message = anomaly.get("message") or "Cluster anomaly detected."
+    summary = f"[{severity}] {category} ({namespace}): {message}"[:1900]
+
     return {
         "event": "anomaly",
         "source": "KubeCopilot",
@@ -26,6 +32,8 @@ def _build_payload(anomaly: dict) -> dict:
         "details": anomaly.get("details"),
         "logs": anomaly.get("logs"),
         "timestamp": anomaly.get("timestamp"),
+        "content": summary,
+        "text": summary,
     }
 
 
@@ -52,10 +60,13 @@ def send_test_webhook(webhook_url: str) -> tuple[bool, str]:
     if not is_valid_webhook_url(webhook_url):
         return False, "Invalid webhook URL."
 
+    message = "Your webhook is configured correctly. Alert notifications will appear here."
     payload = {
         "event": "test",
         "source": "KubeCopilot",
-        "message": "Your webhook is configured correctly. Alert notifications will appear here.",
+        "message": message,
+        "content": f"KubeCopilot — {message}",
+        "text": f"KubeCopilot — {message}",
     }
 
     try:

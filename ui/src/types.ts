@@ -14,6 +14,7 @@ export interface UserInfo {
     email?: string | null;
     notifications_enabled?: boolean;
     created_at: string;
+    webhook_url?: string | null;
     webhook_configured?: boolean;
     webhook_notifications_enabled?: boolean;
     webhook_alert_severities?: string[];

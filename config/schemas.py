@@ -71,6 +71,7 @@ class UserInfoResponse(BaseModel):
     email: str | None = None
     notifications_enabled: bool = True
     created_at: str
+    webhook_url: str | None = None
     webhook_configured: bool = False
     webhook_notifications_enabled: bool = True
     webhook_alert_severities: list[str] = ["critical"]

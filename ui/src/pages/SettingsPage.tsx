@@ -74,6 +74,7 @@ const SettingsPage: React.FC = () => {
             if (info.notifications_enabled !== undefined) {
                 setNotificationsEnabled(info.notifications_enabled);
             }
+            setWebhookUrl(info.webhook_url || '');
             setWebhookConfigured(!!info.webhook_configured);
             setWebhookEnabled(info.webhook_notifications_enabled ?? true);
             setWebhookSeverities(
@@ -237,7 +238,6 @@ const SettingsPage: React.FC = () => {
             });
             if (result.success) {
                 if (trimmed) setWebhookConfigured(true);
-                setWebhookUrl('');
                 setWebhookMessage({ type: 'success', text: result.message || 'Webhook settings saved.' });
                 await loadUserInfo();
             } else {
@@ -388,14 +388,13 @@ const SettingsPage: React.FC = () => {
                             <FormField
                                 id="webhook-url"
                                 label="Webhook URL"
-                                type="password"
+                                type="url"
                                 value={webhookUrl}
                                 onChange={e => setWebhookUrl(e.target.value)}
-                                placeholder={webhookConfigured ? '•••••••••••••••• (webhook is set)' : 'https://example.com/webhook'}
+                                placeholder="https://example.com/webhook"
                             />
                             <p className="text-xs text-slate-500 ml-1">
                                 Any endpoint that accepts a JSON POST request.
-                                Leave blank to keep the current URL.
                             </p>
                         </div>
 
