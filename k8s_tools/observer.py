@@ -361,3 +361,47 @@ def _get_events_for(namespace: str, kind: str, name: str) -> list[str]:
         return lines
     except Exception:
         return ["  (unable to retrieve events)"]
+
+
+_ALL_NS_LISTERS = {
+    "pod": lambda: core_v1_client.list_pod_for_all_namespaces(_request_timeout=_TIMEOUT).items,
+    "deployment": lambda: apps_v1_client.list_deployment_for_all_namespaces(_request_timeout=_TIMEOUT).items,
+    "service": lambda: core_v1_client.list_service_for_all_namespaces(_request_timeout=_TIMEOUT).items,
+    "configmap": lambda: core_v1_client.list_config_map_for_all_namespaces(_request_timeout=_TIMEOUT).items,
+    "replicaset": lambda: apps_v1_client.list_replica_set_for_all_namespaces(_request_timeout=_TIMEOUT).items,
+    "daemonset": lambda: apps_v1_client.list_daemon_set_for_all_namespaces(_request_timeout=_TIMEOUT).items,
+    "statefulset": lambda: apps_v1_client.list_stateful_set_for_all_namespaces(_request_timeout=_TIMEOUT).items,
+}
+
+
+def find_resource(name_query: str, resource_type: str = "pod") -> str:
+    """Find resources matching name_query across all namespaces."""
+    rtype = resource_type.lower().strip().rstrip("s")
+    lister = _ALL_NS_LISTERS.get(rtype)
+    if not lister:
+        supported = ", ".join(sorted(_ALL_NS_LISTERS))
+        return f"Unsupported resource type '{resource_type}'. Supported: {supported}."
+
+    query = name_query.lower().strip()
+    if not query:
+        return "Provide a resource name or substring to search for."
+
+    try:
+        items = lister()
+        matches = [item for item in items if query in (item.metadata.name or "").lower()]
+        if not matches:
+            return f"No {rtype} matching '{name_query}' found in any namespace."
+
+        lines = [f"{'NAMESPACE':<30} {'NAME':<50} {'INFO'}", "-" * 95]
+        for item in matches[:30]:
+            ns = item.metadata.namespace or "-"
+            name = item.metadata.name or "-"
+            info = getattr(getattr(item, "status", None), "phase", None) or rtype
+            lines.append(f"{ns:<30} {name:<50} {info}")
+        return "\n".join(lines)
+    except ApiException as e:
+        if e.status == 403:
+            return f"Forbidden: insufficient permissions to list {rtype}s across all namespaces."
+        return f"K8s API error ({e.status}): {e.reason}"
+    except Exception as e:
+        return f"Unexpected error searching for {rtype}: {e}"

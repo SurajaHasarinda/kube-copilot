@@ -31,6 +31,7 @@ const TOOL_LABELS: Record<string, string> = {
     scale_deployment: 'Scaling deployment',
     edit_resource_yaml: 'Editing resource',
     get_cluster_anomaly: 'Fetching anomaly details',
+    find_resource: 'Searching cluster',
 };
 
 const formatToolLabel = (tool: string) => TOOL_LABELS[tool] || tool.replace(/_/g, ' ');
@@ -111,6 +112,8 @@ const HomePage: React.FC = () => {
     const handleSend = async () => {
         if (!input.trim() && selectedContexts.length === 0) return;
         const contextStr = selectedContexts.map(c => c.text).join(' ');
+        const namespaces = Array.from(new Set(selectedContexts.map(c => c.namespace).filter(Boolean))) as string[];
+        const inferredNs = namespaces.length === 1 ? namespaces[0] : '';
         const userText = [contextStr, input.trim()].filter(Boolean).join(' ');
         setInput('');
         setSelectedContexts([]);
@@ -151,7 +154,7 @@ const HomePage: React.FC = () => {
                 body: JSON.stringify({
                     message: userText,
                     session_id: sessionId,
-                    namespace: '',
+                    namespace: inferredNs,
                 }),
             });
 

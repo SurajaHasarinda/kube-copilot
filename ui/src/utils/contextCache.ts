@@ -24,7 +24,8 @@ const flattenClusterStructure = (node: any, currentNamespace = ''): MentionItem[
         ns = node.name;
         items.push({ type: node.type, name: node.name, text: `@namespace/${node.name}` });
     } else if (node.type !== 'cluster' && node.type !== 'resource-group') {
-        items.push({ type: node.type, name: node.name, namespace: ns, text: `@${node.type}/${node.name}` });
+        const text = ns ? `@${node.type}/${ns}/${node.name}` : `@${node.type}/${node.name}`;
+        items.push({ type: node.type, name: node.name, namespace: ns, text });
     }
 
     if (node.children) {
