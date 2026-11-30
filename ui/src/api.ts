@@ -167,6 +167,10 @@ export const api = {
         return response.data;
     },
 
+    cancelRun: async (sessionId: string): Promise<void> => {
+        await apiClient.post(`/chat/${sessionId}/cancel`).catch(() => undefined);
+    },
+
     getSessions: async (): Promise<SessionListResponse> => {
         const response = await apiClient.get<SessionListResponse>('/sessions');
         return response.data;
