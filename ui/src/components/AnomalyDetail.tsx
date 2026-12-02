@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Anomaly } from '../types';
-import { getSeverityConfig, formatTimestamp, getResourceIcon } from './AnomalyRow';
+import { getSeverityConfig, formatTimestamp, getResourceIcon, CopyAnomalyRefButton } from './AnomalyRow';
 import { X, CheckCircle2, Clock, Server, Folder, Activity, ChevronDown, ChevronRight, Terminal } from 'lucide-react';
 
 const AnomalyDetail: React.FC<{
@@ -35,15 +35,18 @@ const AnomalyDetail: React.FC<{
                         <span className={`text-xs uppercase tracking-widest font-semibold ${sevConfig.color}`}>{anomaly.category}</span>
                     </div>
                 </div>
-                <div className={`flex items-center gap-2.5 px-3.5 py-2.5 rounded-lg border-2 ${sevConfig.bg} ${sevConfig.border}`}>
-                    {anomaly.resolved ? (
-                        <><CheckCircle2 size={14} className="text-green-400" /><span className="text-sm font-semibold text-green-400">Resolved</span></>
-                    ) : (
-                        <>
-                            <span className={`w-2.5 h-2.5 rounded-full ${anomaly.severity === 'critical' ? 'bg-red-400' : anomaly.severity === 'error' ? 'bg-orange-400' : 'bg-yellow-400'} animate-pulse shadow-lg`} />
-                            <span className={`text-sm font-semibold ${sevConfig.color}`}>{sevConfig.label}</span>
-                        </>
-                    )}
+                <div className={`flex items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-lg border-2 ${sevConfig.bg} ${sevConfig.border}`}>
+                    <div className="flex items-center gap-2.5">
+                        {anomaly.resolved ? (
+                            <><CheckCircle2 size={14} className="text-green-400" /><span className="text-sm font-semibold text-green-400">Resolved</span></>
+                        ) : (
+                            <>
+                                <span className={`w-2.5 h-2.5 rounded-full ${anomaly.severity === 'critical' ? 'bg-red-400' : anomaly.severity === 'error' ? 'bg-orange-400' : 'bg-yellow-400'} animate-pulse shadow-lg`} />
+                                <span className={`text-sm font-semibold ${sevConfig.color}`}>{sevConfig.label}</span>
+                            </>
+                        )}
+                    </div>
+                    <CopyAnomalyRefButton anomalyId={anomaly.id} showLabel />
                 </div>
             </div>
 
